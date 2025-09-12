@@ -4,10 +4,10 @@ package com.example.GoCafe.controller;
 import com.example.GoCafe.domain.CafeStatus;
 import com.example.GoCafe.dto.CafeForm;
 import com.example.GoCafe.entity.Cafe;
+import com.example.GoCafe.entity.CafePhoto;
 import com.example.GoCafe.entity.Member;
-import com.example.GoCafe.entity.ReviewPhoto;
-import com.example.GoCafe.repository.ReviewTagRepository;
 import com.example.GoCafe.service.*;
+import com.example.GoCafe.support.NotFoundException;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.MediaType;
@@ -29,10 +29,8 @@ public class CafeController {
     private final ReviewService reviewService;
     private final CafeStatsService cafeStatsService;
     private final ReviewPhotoService reviewPhotoService;
-    private final ReviewTagRepository reviewTagRepository;
     private final FavoriteService favoriteService;
-    // 🔹 더 이상 FavoriteRepository 직접 호출 안 함
-    // private final FavoriteRepository favoriteRepository;
+    private final CafePhotoService cafePhotoService;
 
     @PreAuthorize("isAuthenticated()")
     @GetMapping("/new")
@@ -60,7 +58,7 @@ public class CafeController {
             return "redirect:/login";
         }
 
-        Long cafeId = cafeService.createCafe(me.getMemberId(), form, cafePhotoFile, bizDocFile);
+        Long cafeId = cafeService.createCafe(me.getId(), form, cafePhotoFile, bizDocFile);
 
         ra.addFlashAttribute("msg", "카페가 등록되었습니다. (승인 대기 중)");
         return "redirect:/cafes/" + cafeId;
@@ -69,10 +67,17 @@ public class CafeController {
     @GetMapping("/{cafeId}")
     public String viewCafe(@PathVariable Long cafeId,
                            Authentication auth,
-                           Model model) {
+                           Model model,
+                           org.springframework.web.servlet.mvc.support.RedirectAttributes ra) {
 
-        // 1) 카페 조회
+        // 0) 방어: 카페 존재 확인
         Cafe cafe = cafeService.findById(cafeId);
+        if (cafe == null) {
+            throw new NotFoundException("카페가 없습니다.");
+        }
+
+        // 1) 대표 사진
+        CafePhoto mainPhoto = cafePhotoService.getMainPhoto(cafeId);
 
         // 2) 로그인 사용자 정보/권한
         String email = (auth != null ? auth.getName() : null);
@@ -85,27 +90,33 @@ public class CafeController {
         }
         if (email != null) {
             Member me = memberService.findByEmail(email);
-            meId = (me != null ? me.getMemberId() : null);
+            meId = (me != null ? me.getId() : null);
         }
-        boolean isOwner = (meId != null && cafe.getCafeOwnerId() != null
-                && meId.equals(cafe.getCafeOwnerId()));
+        // ✅ 버그 수정: 소유자 비교는 ID로
+        boolean isOwner = (meId != null && cafe.getOwner() != null
+                && meId.equals(cafe.getOwner().getId()));
 
-        // 3) 승인 전 카페 접근 제한
+        // 3) 승인 전 접근 제한: 대기(PENDING)면 메인으로 리다이렉트 + 안내
         if (cafe.getStatus() != CafeStatus.APPROVED && !(isOwner || isAdmin)) {
-            throw new com.example.GoCafe.support.NotFoundException("승인되지 않은 카페입니다.");
+            if (cafe.getStatus() == CafeStatus.PENDING) {
+                ra.addFlashAttribute("flashInfo",
+                        "카페가 현재 검토 중입니다. 승인 후 열람할 수 있어요. (보통 수 분 소요)");
+                return "redirect:/";
+            } else {
+                // 반려 등은 기존처럼 404 처리
+                throw new NotFoundException("승인되지 않은 카페입니다.");
+            }
         }
 
-        // 4) 모델—카페 본문
+        // 4) 모델 카페+사진 등록
         model.addAttribute("cafe", cafe);
+        model.addAttribute("mainPhoto", mainPhoto);
 
         // 5) 리뷰 목록 + 사진 주입
         var reviews = reviewService.findByCafeIdWithMember(cafeId);
         for (var r : reviews) {
-            var list = reviewPhotoService.getPhotos(r.getReviewId())
-                    .stream()
-                    .map(ReviewPhoto::getReviewPhotoUrl)
-                    .toList();
-            r.setPhotos(list); // List<String>
+            var photos = reviewPhotoService.findByReviewIdOrderBySortIndexAsc(r.getId());
+            r.setPhotos(photos);
         }
         model.addAttribute("reviews", reviews);
 
@@ -115,15 +126,18 @@ public class CafeController {
         model.addAttribute("cafeBad",  stats.get("bad"));
         model.addAttribute("cafeTags", stats.get("tags"));
 
-        // 7) 즐겨찾기 상태/카운트 (서비스 사용)
+        // 7) 즐겨찾기 상태/카운트
         boolean isFavorited = false;
         if (email != null) {
             isFavorited = favoriteService.isFavoritedByEmail(email, cafeId);
         }
-        long favoriteCount = favoriteService.countForCafe(cafeId);
+        long favoriteCount = favoriteService.countFavoriteForCafe(cafeId);
         model.addAttribute("isFavorited", isFavorited);
         model.addAttribute("favoriteCount", favoriteCount);
 
         return "cafes/detail";
     }
+
+
+
 }

@@ -1,45 +1,59 @@
 package com.example.GoCafe.dto;
 
-import com.example.GoCafe.entity.Cafe;
-import com.example.GoCafe.entity.Favorite;
 import com.example.GoCafe.entity.Member;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
-import java.util.List;
+import java.time.LocalDateTime;
 
 @Getter @Setter
-@NoArgsConstructor
-@AllArgsConstructor
+@NoArgsConstructor @AllArgsConstructor
 public class MemberForm {
 
-    private Long memberId;
-    private String memberEmail;
-    private String memberPassword;
-    private String memberNickname;
-    private Long memberAge;
-    private String memberGender;
-    private String memberRole;
-    private java.time.LocalDateTime memberDate;
-    private String memberPhoto;
+    // 업데이트 시에만 사용; 생성 시 null
+    @JsonAlias({"memberId"})
+    private Long id;
+
+    @JsonAlias({"memberEmail"})
+    private String email;
+
+    @JsonAlias({"memberPassword"})
+    private String password;
+
+    @JsonAlias({"memberNickname"})
+    private String nickname;
+
+    @JsonAlias({"memberAge"})
+    private Long age;
+
+    @JsonAlias({"memberGender"})
+    private String gender;
+
+    @JsonAlias({"memberRoleKind"})
+    private String roleKind;
+
+    private LocalDateTime createdAt;
+
+    @JsonAlias({"memberPhoto"})
+    private String photo;
+
+    @JsonAlias({"memberTokenVersion"})
     private Long tokenVersion;
-    private Cafe favorite;
 
     public Member toEntity() {
-        return new Member(
-                memberId,
-                memberEmail,
-                memberPassword,
-                memberNickname,
-                memberAge,
-                memberGender,
-                memberRole,
-                memberDate,
-                memberPhoto,
-                tokenVersion,
-                (List<Favorite>) favorite
-        );
+        Member m = new Member();
+        m.setId(id); // null이면 새로 생성
+        m.setEmail(email);
+        m.setPassword(password);
+        m.setNickname(nickname);
+        m.setAge(age);
+        m.setGender("M".equalsIgnoreCase(gender) ? "M" : ("F".equalsIgnoreCase(gender) ? "F" : null));
+        m.setRoleKind(roleKind);
+        m.setPhoto(photo);
+        if (tokenVersion != null) m.setTokenVersion(tokenVersion);
+        return m;
     }
 }
